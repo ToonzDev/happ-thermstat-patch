@@ -32,7 +32,10 @@ redirects all of them to the injected real uuid. Requires at least one
 match; requiring more than that isn't meaningful since which one is "the"
 real one differs by build.
 
-usage: patch7.py <stock.bin> <out.bin> <device-uuid> <dead-va-hex>
+usage: patch7.py <stock.bin> <out.bin> <device-id> <dead-va-hex>
+
+<device-id> is the thermostat's deviceUuid as hcb_rrd stores it: a uuid on most
+Toons, "<host>:happ_thermstat_<hex>" on some (seen on an Eneco Toon 1).
 """
 import sys, os, re, struct, hashlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -53,8 +56,11 @@ TARGETS = [
 YEAR_BINLEN, YEAR_BINS = 3600, 8765
 
 src, dst, devuuid, deadva = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4], 16)
-if not re.fullmatch(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', devuuid):
-    raise SystemExit("not a uuid")
+if not re.fullmatch(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+                    r'|[A-Za-z0-9.-]+:happ_thermstat_[0-9A-Fa-f]+', devuuid):
+    raise SystemExit(f"not a thermostat device id: {devuuid!r}")
+if len(devuuid) > 39:   # id + NUL must stay clear of 'avg' at +40
+    raise SystemExit(f"device id too long: {len(devuuid)}, at most 39 fit")
 
 e, img = Elf(src), Img(src)
 data = bytearray(img.d)
@@ -68,7 +74,7 @@ def one_va(t):
         raise SystemExit(f"expected 1 copy of {t!r}, got {len(v)}")
     return v[0]
 
-# ---- 1. dead block: uuid, then "avg" and "year" ------------------------------
+# ---- 1. dead block: device id, then "avg" and "year" ------------------------------
 deadoff = img.va2off(deadva)
 old = cstr(img, deadva, 300)
 need = 40 + 8 + 8
@@ -84,7 +90,7 @@ def put(rel, text):
 put(0, devuuid)
 avg_va = put(40, 'avg')
 year_va = put(48, 'year')
-print(f"dead block 0x{deadva:x} ({len(old)} B): uuid@+0, 'avg'@+40 (0x{avg_va:x}), 'year'@+48 (0x{year_va:x})")
+print(f"dead block 0x{deadva:x} ({len(old)} B): device id@+0, 'avg'@+40 (0x{avg_va:x}), 'year'@+48 (0x{year_va:x})")
 
 # ---- 2. rrdDevices entries ---------------------------------------------------
 base = size = None

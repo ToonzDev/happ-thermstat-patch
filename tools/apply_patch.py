@@ -186,14 +186,20 @@ def main():
                 "This build is not supported, or the slots this patch reuses are already taken.")
     ok("12 slots, expected loggers present, boiler loggers absent (the bug)")
 
-    # ---- 3. device uuid
-    step("Finding your Toon's thermostat device uuid")
+    # ---- 3. device id: a uuid on most Toons, "<host>:happ_thermstat_<hex>" on some (Eneco)
+    step("Finding your Toon's thermostat device id")
     dat = t.check(f"grep -l -a BoilerChPressure {rrd_dir}/*.dat",
                   "Looking for a working logger").splitlines()[0].strip()
-    uuid = t.check(f"dd if={dat} bs=1 skip=21 count=36 2>/dev/null", "Reading the uuid").strip()
-    if not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", uuid):
-        die(f"that does not look like a uuid: {uuid!r}")
-    ok(f"device uuid {uuid}")
+    # the id is a NUL-terminated string at offset 21. Insist on seeing the NUL (otherwise the id
+    # is cut off) and on a known format: loggers can also hold the literal "placeholder" here
+    raw = t.check(f"dd if={dat} bs=1 skip=21 count=64 2>/dev/null", "Reading the device id")
+    devid, nul, _ = raw.partition("\0")
+    if not nul or not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+                                   r"|[A-Za-z0-9.-]+:happ_thermstat_[0-9A-Fa-f]+", devid):
+        die(f"that does not look like a thermostat device id: {devid!r}")
+    if len(devid) > 39:
+        die(f"the device id is too long: {len(devid)} characters, at most 39 fit", devid)
+    ok(f"device id {devid}")
     info(f"read from {os.path.basename(dat)}")
 
     # ---- 4. free space inside the binary
@@ -204,7 +210,7 @@ def main():
     info(f"scan finished in {time.time()-t0:.0f}s")
     if rc != 0:
         die("the scan for unused space failed", out.strip()[-400:])
-    # patch7.py writes the uuid at +0, "avg" at +40 and "year" at +48: 56 bytes is what it checks for
+    # patch7.py writes the device id at +0, "avg" at +40 and "year" at +48: 56 bytes is what it checks for
     cands = re.findall(r"0x([0-9a-f]+)\s+len=(\d+)", out)
     pick = next((a for a, ln in cands if int(ln) >= 56), None)
     if not pick:
@@ -216,7 +222,7 @@ def main():
 
     # ---- 5/6. build and verify
     step("Building your patched binary")
-    rc, out = tool("patch7.py", stock, patched, uuid, "0x" + pick)
+    rc, out = tool("patch7.py", stock, patched, devid, "0x" + pick)
     if rc != 0 or "outside intended 0 OK" not in out:
         die("the patcher refused", out.strip()[-400:])
     new_md5 = re.search(r"md5 patched\s+([0-9a-f]{32})", out).group(1)

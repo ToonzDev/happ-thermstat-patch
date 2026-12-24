@@ -2,7 +2,7 @@
 
 > [!CAUTION]
 > ### ⚠️ Important Warning: Device-Specific Binary
-> **The patched `happ_thermstat` module will only work properly on that specific Toon because as part of the process, the device-uuid of your Toon is put into the binary.**
+> **The patched `happ_thermstat` module will only work properly on that specific Toon because as part of the process, the device id of your Toon (usually a uuid) is put into the binary.**
 > 
 > **If you have multiple Toons, repeat this process for each Toon. Never copy the patched binary to other Toons.**
 > 
@@ -54,7 +54,7 @@ Start the patching process from the directory with the scripts
 
     python apply_patch.py --dry-run
 
-The dry run copies your binary, checks it is a build the patch understands, reads your device uuid,
+The dry run copies your binary, checks it is a build the patch understands, reads your device id,
 builds the patched file and verifies it and then stops before installing. If that finishes cleanly,
 run it again without `--dry-run`.
 
